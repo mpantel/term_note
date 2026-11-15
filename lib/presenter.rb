@@ -87,15 +87,16 @@ class Presenter
 
   def display_slide
     slide = self.send(@slides[@current - 1])
-    content, format = slide&.first&.split('#')
-    if format =~ /SNAPSHOT|PNG/ # works on iTerm or sixel enabled terminals
-      filename = format =~ /SNAPSHOT/ ? @web.url(content, format: :square) : "#{presentation_name}/#{content}"
+    first = SlideLine.new(slide&.first.to_s)
+    content = first.content
+    if first.control?(:SNAPSHOT) || first.control?(:PNG) # works on iTerm or sixel enabled terminals
+      filename = first.control?(:SNAPSHOT) ? @web.url(content, format: :square) : "#{presentation_name}/#{content}"
       if ARGV[0] =~ /RECORD/
         FileUtils.copy_file("#{filename}.png", "#{presentation_name}_slide_#{"%04d" % (@current)}.png")
       else
         png_to_sixel(filename) unless File.exist?("#{filename}.six")
         puts File.read("#{filename}.six")
-        puts content.center(Term.width) unless format =~ /PNG/
+        puts content.center(Term.width) unless first.control?(:PNG)
         print_pager
       end
     else
@@ -113,41 +114,39 @@ class Presenter
 
   def center(slide)
     lines = slide.size
-    blank = Term.height - lines
-    half, rest = blank.divmod(2)
+    return window_too_small(lines) if lines > Term.height
+
+    half, rest = (Term.height - lines).divmod(2)
 
     puts "\n" * half
     notes = []
     slide.each do |l|
-      content, format = l.split('#')
-      content ||= l
-      format = (format || '').split('.')
-      format -= ['blink'] if ARGV[0] =~ /RECORD/
+      line = SlideLine.new(l)
+      blink = ARGV[0] !~ /RECORD/
+      code = line.control?(:CODE)
 
-      display = format.include?('CODE') ? content.ljust(Term.width - 10) : content.center(Term.width)
-      if format.include?('URL')
-        `open '#{content}'`
-        puts "See browser window for #{content}".center(Term.width)
-      elsif format.include?('NOTES')
-        notes << (format - %w(NOTES CODE)).inject(display) { |res, f| res.send(f.to_sym) }
-
+      display = code ? line.content.ljust(Term.width - 10) : line.content.center(Term.width)
+      if line.control?(:URL)
+        `open '#{line.content}'`
+        puts "See browser window for #{line.content}".center(Term.width)
+      elsif line.control?(:NOTES)
+        notes << line.style(display, blink: blink)
       else
-        puts (format - ['CODE']).inject(display) { |res, f| res.send(f.to_sym) }
+        puts line.style(display, blink: blink)
       end
-
     end
     puts "\n" * (half + rest + notes.size)
 
     notes.each { |n| puts n } if ARGV[0] =~ /NOTES/
-    # end
-  rescue ArgumentError => e
-    "Παρακαλώ μεγαλώστε το παράθυρο για εμφανιστεί η σελίδα..."
-    puts "Error: #{e.message}"
-    puts e.backtrace
-    puts ["lines:", lines, "height:", Term.height, "width:", Term.width, "blank:", blank, "half:", half, "rest:", rest].join("  ")
-    @current -= 1
-  ensure
     print_pager
+  end
+
+  # The slide does not fit: ask for a bigger window. Stepping @current back makes
+  # <enter> (which advances) show this same slide again once the window is resized.
+  def window_too_small(lines)
+    puts "Παρακαλώ μεγαλώστε το παράθυρο για εμφανιστεί η σελίδα... (χρειάζονται #{lines} γραμμές, υπάρχουν #{Term.height})"
+    print_pager
+    @current -= 1
   end
 
   def run_tests(sequence)
