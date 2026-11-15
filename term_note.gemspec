@@ -20,6 +20,6 @@ Gem::Specification.new do |s|
   s.add_dependency 'colorize'
   s.add_dependency 'rmagick'
   s.add_dependency 'capybara'
-  s.add_dependency 'webdrivers'
+  s.add_dependency 'selenium-webdriver', '>= 4.11'
 
 end
